@@ -1,4 +1,4 @@
-# `pdf-layout-mcp` — Open-Core AI Add-On for Layout-Preserving PDF Translation
+# `vector-pdf-translator-mcp` — Open-Core AI Add-On for Layout-Preserving PDF Translation
 
 > **Local MCP server, HTTP/OpenAPI bridge, and CLI** allowing AI agents (**Claude Desktop, Antigravity, Cursor, Gemini CLI, ChatGPT, Open WebUI**) to translate complex vector PDFs while preserving schematics, table borders, brand banners, and typography.
 
