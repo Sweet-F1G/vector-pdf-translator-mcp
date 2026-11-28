@@ -14,7 +14,7 @@
     "/tools/pdf_inspect": {
       "post": {
         "operationId": "pdf_inspect",
-        "summary": "Inspect PDF page count, embedded fonts, page dimensions, and sample text blocks with bounding boxes.",
+        "summary": "Inspect PDF page count, embedded fonts, page dimensions, active plugin mode, and sample text blocks with bounding boxes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -56,7 +56,7 @@
     "/tools/pdf_verify_font": {
       "post": {
         "operationId": "pdf_verify_font",
-        "summary": "Verify that a font supports every character/glyph needed for the target language (preventing tofu boxes).",
+        "summary": "Verify that a font supports every character/glyph needed for the target language (supports Latin, Cyrillic, Mongolian, Kazakh, Uzbek, Arabic dialects, Hebrew, Persian, etc.).",
         "requestBody": {
           "required": true,
           "content": {
@@ -66,7 +66,7 @@
                 "properties": {
                   "font_path": {
                     "type": "string",
-                    "description": "Optional path to TTF/OTF font; defaults to bundled/system Arial."
+                    "description": "Optional path to TTF/OTF font; defaults to system Unicode font."
                   },
                   "sample_text": {
                     "type": "string",
@@ -74,7 +74,7 @@
                   },
                   "target_lang": {
                     "type": "string",
-                    "description": "Language code preset (mn, uz, uz_cyrl, kk, tr, vi, de, fr, es, ru, uk)."
+                    "description": "Language code preset (mn, uz, kk, ar, ar-msa, ar-eg, ar-gulf, ar-levant, ar-maghreb, he, fa, ur, tr, vi, de, fr, es, ru, uk)."
                   },
                   "output_png": {
                     "type": "string",
@@ -158,7 +158,7 @@
     "/tools/pdf_translate_cache": {
       "post": {
         "operationId": "pdf_translate_cache",
-        "summary": "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API.",
+        "summary": "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API. For Arabic, pass `dialect` (msa/egyptian/gulf/levantine/maghrebi); if unspecified by the user, clarify dialect preference or default to `msa`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -176,7 +176,11 @@
                   },
                   "target_lang": {
                     "type": "string",
-                    "description": "Target language name or code (e.g. 'Mongolian', 'Uzbek')."
+                    "description": "Target language name or code (e.g. 'Arabic', 'Hebrew', 'Mongolian', 'Uzbek')."
+                  },
+                  "dialect": {
+                    "type": "string",
+                    "description": "Optional Arabic dialect: msa (Modern Standard Arabic, default for technical docs), egyptian, gulf, levantine, maghrebi."
                   },
                   "provider": {
                     "type": "string",
@@ -237,7 +241,7 @@
     "/tools/pdf_apply_translations": {
       "post": {
         "operationId": "pdf_apply_translations",
-        "summary": "Redact source text without touching vector line art or background images, and insert translated text in-place with auto-shrink fitting.",
+        "summary": "Redact source text without touching raster images or diagrams, and insert translated text in-place. Automatically enables MuPDF HarfBuzz RTL/BiDi shaping (`insert_htmlbox`) and selective horizontal mirroring (`mirror_layout='auto'`) for Arabic/Hebrew while keeping CAD schematics/images unmirrored.",
         "requestBody": {
           "required": true,
           "content": {
@@ -256,6 +260,24 @@
                   "cache_path": {
                     "type": "string",
                     "description": "Path to populated translations_cache.json."
+                  },
+                  "target_lang": {
+                    "type": "string",
+                    "description": "Optional target language hint (auto-enables RTL for ar/he/fa/ur)."
+                  },
+                  "rtl": {
+                    "type": "boolean",
+                    "description": "Explicitly force RTL shaping on/off (default: auto-detected from target_lang or cache text)."
+                  },
+                  "mirror_layout": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "page",
+                      "none"
+                    ],
+                    "default": "auto",
+                    "description": "RTL layout mirroring: 'auto' mirrors non-diagram tables/text while preserving schemas/images; 'page' mirrors all non-protected blocks; 'none' keeps LTR coordinates."
                   },
                   "regular_font": {
                     "type": "string",
@@ -356,7 +378,7 @@
     "/tools/pdf_patch_regions": {
       "post": {
         "operationId": "pdf_patch_regions",
-        "summary": "Surgically redact and replace specific bounding boxes in an already translated PDF without re-laying out the rest of the document.",
+        "summary": "Surgically redact and replace specific bounding boxes in an already translated PDF without re-laying out the rest of the document (auto-detects RTL/BiDi text).",
         "requestBody": {
           "required": true,
           "content": {
@@ -401,6 +423,13 @@
                         "align": {
                           "type": "integer",
                           "default": 0
+                        },
+                        "rotate": {
+                          "type": "integer",
+                          "default": 0
+                        },
+                        "rtl": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -409,6 +438,9 @@
                         "text"
                       ]
                     }
+                  },
+                  "rtl": {
+                    "type": "boolean"
                   },
                   "regular_font": {
                     "type": "string"

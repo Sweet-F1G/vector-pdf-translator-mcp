@@ -1,4 +1,4 @@
-"""Universal LLM translation adapter (Gemini, OpenAI-compatible, OpenRouter, Ollama)."""
+"""Universal LLM translation adapter with Arabic dialect support and RTL technical rules."""
 
 from __future__ import annotations
 
@@ -6,9 +6,55 @@ import json
 import os
 import re
 import time
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, Optional, Sequence
+
+from .fonts import is_rtl_language
 
 import requests
+
+ARABIC_DIALECT_GUIDES: Dict[str, str] = {
+    "msa": "Modern Standard Arabic (اللغة العربية الفصحى — MSA). Formal, authoritative terminology standard for technical, legal, and official enterprise/B2G documents.",
+    "egyptian": "Egyptian Arabic (العامية المصرية — Masri). Natural Cairo Egyptian phrasing while preserving technical parameters and standard codes verbatim.",
+    "gulf": "Gulf / Khaleeji Arabic (اللهجة الخليجية — UAE/Saudi/Qatar/Kuwait). Gulf business/commercial phrasing aligned with GCC standards.",
+    "levantine": "Levantine Arabic (اللهجة الشامية — Jordan/Lebanon/Syria/Palestine). Clear Levantine regional phrasing while keeping technical terms accurate.",
+    "maghrebi": "Maghrebi Arabic (اللهجة المغاربية — Morocco/Algeria/Tunisia). Regional North African phrasing appropriate for local technical/commercial usage.",
+}
+
+_DIALECT_ALIASES: Dict[str, str] = {
+    "fusha": "msa",
+    "fus'ha": "msa",
+    "standard": "msa",
+    "فصحى": "msa",
+    "литературный": "msa",
+    "eg": "egyptian",
+    "masri": "egyptian",
+    "egypt": "egyptian",
+    "египетский": "egyptian",
+    "مصري": "egyptian",
+    "khaleeji": "gulf",
+    "gcc": "gulf",
+    "залив": "gulf",
+    "персидского залива": "gulf",
+    "خليجي": "gulf",
+    "levant": "levantine",
+    "shami": "levantine",
+    "левантийский": "levantine",
+    "شامي": "levantine",
+    "maghreb": "maghrebi",
+    "darija": "maghrebi",
+    "магрибский": "maghrebi",
+    "مغاربي": "maghrebi",
+}
+
+
+def normalize_arabic_dialect(dialect: Optional[str]) -> Optional[str]:
+    """Normalize Arabic dialect identifier to canonical key or return custom description."""
+    if not dialect:
+        return None
+    low = dialect.strip().lower()
+    if low in ARABIC_DIALECT_GUIDES:
+        return low
+    return _DIALECT_ALIASES.get(low, dialect.strip())
 
 
 def _strip_json_fences(raw_text: str) -> str:
@@ -25,8 +71,9 @@ def build_translation_prompt(
     target_lang: str,
     glossary: Optional[Dict[str, str]] = None,
     protected_terms: Optional[Sequence[str]] = None,
+    dialect: Optional[str] = None,
 ) -> str:
-    """Create a strict JSON-array translation prompt preserving technical codes and glossary terms."""
+    """Create a strict JSON-array translation prompt preserving codes, dialect register, and RTL BiDi order."""
     numbered = {str(i): txt for i, txt in enumerate(items)}
     parts = [
         f"Translate the following technical/document text segments from {source_lang} to {target_lang}.",
@@ -35,8 +82,23 @@ def build_translation_prompt(
         "2. Keep translations concise and natural so they fit original layout boxes.",
         "3. Return ONLY a valid JSON object mapping each string index ('0', '1', ...) to its translated string. Do not omit or reorder keys.",
     ]
+
+    norm_dialect = normalize_arabic_dialect(dialect)
+    is_arabic = target_lang.strip().lower() in {"ar", "ara", "arabic", "арабский"} or target_lang.strip().lower().startswith("ar-")
+    if is_arabic or norm_dialect:
+        dialect_key = norm_dialect or "msa"
+        dialect_desc = ARABIC_DIALECT_GUIDES.get(dialect_key, f"Arabic dialect: {dialect_key}")
+        parts.append(f"Arabic Dialect & Register Requirement: Translate strictly using {dialect_desc}")
+
+    if is_rtl_language(target_lang):
+        parts.append(
+            "RTL / BiDi Rules: Write text in standard logical Unicode order for Right-to-Left reading. "
+            "NEVER manually reverse letters or digits (keep numbers like '1000', units like 'mm2'/'V'/'kV', "
+            "and Latin/Cyrillic codes like 'ISO 9001' in standard Left-to-Right logical form inside RTL sentences)."
+        )
+
     if protected_terms:
-        parts.append("4. Strictly DO NOT translate or alter these protected tokens: " + ", ".join(protected_terms))
+        parts.append("Protected tokens (strictly DO NOT translate or alter): " + ", ".join(protected_terms))
     if glossary:
         glossary_lines = "\n".join(f"  - {k} -> {v}" for k, v in glossary.items())
         parts.append(f"Mandatory glossary:\n{glossary_lines}")
@@ -162,10 +224,18 @@ class LLMTranslator:
         target_lang: str,
         glossary: Optional[Dict[str, str]] = None,
         protected_terms: Optional[Sequence[str]] = None,
+        dialect: Optional[str] = None,
         retries: int = 3,
     ) -> Dict[str, str]:
         """Translate a batch of source strings and return {source: translated}."""
-        prompt = build_translation_prompt(items, source_lang, target_lang, glossary, protected_terms)
+        prompt = build_translation_prompt(
+            items,
+            source_lang,
+            target_lang,
+            glossary=glossary,
+            protected_terms=protected_terms,
+            dialect=dialect,
+        )
         last_err: Optional[Exception] = None
 
         for attempt in range(retries):
@@ -196,6 +266,7 @@ def translate_cache_file(
     base_url: Optional[str] = None,
     glossary: Optional[Dict[str, str]] = None,
     protected_terms: Optional[Sequence[str]] = None,
+    dialect: Optional[str] = None,
     batch_size: int = 25,
     on_batch: Optional[Callable[[int, int], None]] = None,
 ) -> Dict[str, object]:
@@ -208,6 +279,7 @@ def translate_cache_file(
         return {
             "cache_path": os.path.abspath(cache_path),
             "provider": provider or "none",
+            "dialect": normalize_arabic_dialect(dialect),
             "translated_now": 0,
             "remaining_pending": 0,
             "total_segments": len(cache),
@@ -224,6 +296,7 @@ def translate_cache_file(
             target_lang=target_lang,
             glossary=glossary,
             protected_terms=protected_terms,
+            dialect=dialect,
         )
         for k, v in mapping.items():
             cache[k] = v
@@ -240,6 +313,7 @@ def translate_cache_file(
         "cache_path": os.path.abspath(cache_path),
         "provider": translator.provider,
         "model": translator.model,
+        "dialect": normalize_arabic_dialect(dialect),
         "translated_now": translated_count,
         "remaining_pending": remaining,
         "total_segments": len(cache),

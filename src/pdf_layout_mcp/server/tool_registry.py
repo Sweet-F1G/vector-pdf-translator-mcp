@@ -15,7 +15,7 @@ ToolHandler = Callable[[Dict[str, Any]], Dict[str, Any]]
 TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_inspect",
-        "description": "Inspect PDF page count, embedded fonts, page dimensions, and sample text blocks with bounding boxes.",
+        "description": "Inspect PDF page count, embedded fonts, page dimensions, active plugin mode, and sample text blocks with bounding boxes.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -27,13 +27,16 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "pdf_verify_font",
-        "description": "Verify that a font supports every character/glyph needed for the target language (preventing tofu boxes).",
+        "description": "Verify that a font supports every character/glyph needed for the target language (supports Latin, Cyrillic, Mongolian, Kazakh, Uzbek, Arabic dialects, Hebrew, Persian, etc.).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "font_path": {"type": "string", "description": "Optional path to TTF/OTF font; defaults to bundled/system Arial."},
+                "font_path": {"type": "string", "description": "Optional path to TTF/OTF font; defaults to system Unicode font."},
                 "sample_text": {"type": "string", "description": "Sample characters to verify."},
-                "target_lang": {"type": "string", "description": "Language code preset (mn, uz, uz_cyrl, kk, tr, vi, de, fr, es, ru, uk)."},
+                "target_lang": {
+                    "type": "string",
+                    "description": "Language code preset (mn, uz, kk, ar, ar-msa, ar-eg, ar-gulf, ar-levant, ar-maghreb, he, fa, ur, tr, vi, de, fr, es, ru, uk).",
+                },
                 "output_png": {"type": "string", "description": "Optional path to save visual PNG glyph preview."},
             },
         },
@@ -58,13 +61,20 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "pdf_translate_cache",
-        "description": "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API.",
+        "description": (
+            "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API. "
+            "For Arabic, pass `dialect` (msa/egyptian/gulf/levantine/maghrebi); if unspecified by the user, clarify dialect preference or default to `msa`."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "cache_path": {"type": "string", "description": "Path to translations_cache.json."},
                 "source_lang": {"type": "string", "description": "Source language name or code (e.g. 'Russian', 'English')."},
-                "target_lang": {"type": "string", "description": "Target language name or code (e.g. 'Mongolian', 'Uzbek')."},
+                "target_lang": {"type": "string", "description": "Target language name or code (e.g. 'Arabic', 'Hebrew', 'Mongolian', 'Uzbek')."},
+                "dialect": {
+                    "type": "string",
+                    "description": "Optional Arabic dialect: msa (Modern Standard Arabic, default for technical docs), egyptian, gulf, levantine, maghrebi.",
+                },
                 "provider": {"type": "string", "enum": ["gemini", "openai", "openrouter", "ollama", "manual"]},
                 "model": {"type": "string", "description": "Optional model override."},
                 "glossary": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Mandatory terminology map."},
@@ -76,13 +86,24 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "pdf_apply_translations",
-        "description": "Redact source text without touching vector line art or background images, and insert translated text in-place with auto-shrink fitting.",
+        "description": (
+            "Redact source text without touching raster images or diagrams, and insert translated text in-place. "
+            "Automatically enables MuPDF HarfBuzz RTL/BiDi shaping (`insert_htmlbox`) and selective horizontal mirroring (`mirror_layout='auto'`) for Arabic/Hebrew while keeping CAD schematics/images unmirrored."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "input_pdf": {"type": "string", "description": "Path to source PDF."},
                 "output_pdf": {"type": "string", "description": "Path to write translated PDF."},
                 "cache_path": {"type": "string", "description": "Path to populated translations_cache.json."},
+                "target_lang": {"type": "string", "description": "Optional target language hint (auto-enables RTL for ar/he/fa/ur)."},
+                "rtl": {"type": "boolean", "description": "Explicitly force RTL shaping on/off (default: auto-detected from target_lang or cache text)."},
+                "mirror_layout": {
+                    "type": "string",
+                    "enum": ["auto", "page", "none"],
+                    "default": "auto",
+                    "description": "RTL layout mirroring: 'auto' mirrors non-diagram tables/text while preserving schemas/images; 'page' mirrors all non-protected blocks; 'none' keeps LTR coordinates.",
+                },
                 "regular_font": {"type": "string", "description": "Optional regular TTF/OTF font path."},
                 "bold_font": {"type": "string", "description": "Optional bold TTF/OTF font path."},
                 "min_fontsize": {"type": "number", "default": 4.5},
@@ -108,7 +129,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "pdf_patch_regions",
-        "description": "Surgically redact and replace specific bounding boxes in an already translated PDF without re-laying out the rest of the document.",
+        "description": "Surgically redact and replace specific bounding boxes in an already translated PDF without re-laying out the rest of the document (auto-detects RTL/BiDi text).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -125,10 +146,13 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
                             "size": {"type": "number", "default": 10.0},
                             "color": {"default": 0},
                             "align": {"type": "integer", "default": 0},
+                            "rotate": {"type": "integer", "default": 0},
+                            "rtl": {"type": "boolean"},
                         },
                         "required": ["page_index", "rect", "text"],
                     },
                 },
+                "rtl": {"type": "boolean"},
                 "regular_font": {"type": "string"},
                 "bold_font": {"type": "string"},
                 "min_fontsize": {"type": "number", "default": 4.0},
@@ -178,6 +202,7 @@ _DISPATCH: Dict[str, ToolHandler] = {
         model=args.get("model"),
         glossary=args.get("glossary"),
         protected_terms=args.get("protected_terms"),
+        dialect=args.get("dialect"),
         batch_size=int(args.get("batch_size", 25)),
     ),
     "pdf_apply_translations": lambda args: apply_translations(
@@ -188,6 +213,9 @@ _DISPATCH: Dict[str, ToolHandler] = {
         bold_font=args.get("bold_font"),
         min_fontsize=float(args.get("min_fontsize", 4.5)),
         pages=args.get("pages"),
+        rtl=args.get("rtl"),
+        mirror_layout=str(args.get("mirror_layout", "auto")),
+        target_lang=args.get("target_lang"),
     ),
     "pdf_audit": lambda args: audit_pdf(
         original_pdf=args["original_pdf"],
@@ -202,6 +230,7 @@ _DISPATCH: Dict[str, ToolHandler] = {
         regular_font=args.get("regular_font"),
         bold_font=args.get("bold_font"),
         min_fontsize=float(args.get("min_fontsize", 4.0)),
+        rtl=args.get("rtl"),
     ),
     "pdf_render_preview": lambda args: render_preview(
         pdf_path=args["pdf_path"],

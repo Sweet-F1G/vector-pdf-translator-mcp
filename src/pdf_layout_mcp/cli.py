@@ -95,7 +95,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_tr = sub.add_parser("translate-cache", help="Translate empty cache entries via LLM API.")
     p_tr.add_argument("cache_path")
     p_tr.add_argument("--src", required=True, help="Source language (e.g. English, Russian)")
-    p_tr.add_argument("--tgt", required=True, help="Target language (e.g. Uzbek, Mongolian)")
+    p_tr.add_argument("--tgt", required=True, help="Target language (e.g. Arabic, Hebrew, Uzbek, Mongolian)")
+    p_tr.add_argument("--dialect", default=None, help="Optional Arabic dialect (msa, egyptian, gulf, levantine, maghrebi)")
     p_tr.add_argument("--provider", default=None, choices=["gemini", "openai", "openrouter", "ollama", "manual"])
     p_tr.add_argument("--model", default=None)
     p_tr.add_argument("--glossary", default=None, help="Optional JSON file mapping source->target terms")
@@ -106,6 +107,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_app.add_argument("input_pdf")
     p_app.add_argument("-o", "--output", required=True)
     p_app.add_argument("-c", "--cache", required=True)
+    p_app.add_argument("--tgt", default=None, help="Optional target language hint (auto-enables RTL for ar/he/fa/ur)")
+    p_app.add_argument("--rtl", action="store_true", default=None, help="Force RTL HarfBuzz rendering mode")
+    p_app.add_argument("--mirror-layout", default="auto", choices=["auto", "page", "none"], help="RTL selective mirroring mode")
     p_app.add_argument("--font-regular", default=None)
     p_app.add_argument("--font-bold", default=None)
     p_app.add_argument("--min-font-size", type=float, default=4.5)
@@ -117,6 +121,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_full.add_argument("-o", "--output", required=True)
     p_full.add_argument("--src", required=True)
     p_full.add_argument("--tgt", required=True)
+    p_full.add_argument("--dialect", default=None, help="Optional Arabic dialect (msa, egyptian, gulf, levantine, maghrebi)")
+    p_full.add_argument("--mirror-layout", default="auto", choices=["auto", "page", "none"], help="RTL selective mirroring mode")
     p_full.add_argument("--cache", default="translations_cache.json")
     p_full.add_argument("--provider", default=None, choices=["gemini", "openai", "openrouter", "ollama"])
     p_full.add_argument("--model", default=None)
@@ -182,6 +188,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 provider=args.provider,
                 model=args.model,
                 glossary=glossary,
+                dialect=args.dialect,
                 batch_size=args.batch_size,
             )
         )
@@ -197,6 +204,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 bold_font=args.font_bold,
                 min_fontsize=args.min_font_size,
                 pages=args.pages,
+                rtl=args.rtl,
+                mirror_layout=args.mirror_layout,
+                target_lang=args.tgt,
             )
         )
         return 0
@@ -214,6 +224,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             provider=args.provider,
             model=args.model,
             glossary=glossary,
+            dialect=args.dialect,
         )
         app_res = apply_translations(
             input_pdf=args.input_pdf,
@@ -222,6 +233,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             regular_font=args.font_regular,
             bold_font=args.font_bold,
             pages=args.pages,
+            mirror_layout=args.mirror_layout,
+            target_lang=args.tgt,
         )
         aud_res = audit_pdf(args.input_pdf, args.output)
         _print_json({

@@ -6,12 +6,13 @@
 
 ## Why Naive PDF Translators Fail (Engineering Challenges Solved)
 
-Standard PDF translation pipelines either convert pages into blurry raster images or reflow text blindly, breaking multi-column technical tables and engineering drawings. This project solves four core failure modes:
+Standard PDF translation pipelines either convert pages into blurry raster images or reflow text blindly, breaking multi-column technical tables and engineering drawings. This project solves five core failure modes:
 
 1. **Vector & Image Preservation During Redaction**: Source text is excised strictly with `PDF_REDACT_IMAGE_NONE` and `PDF_REDACT_LINE_ART_NONE` so background gradients, CAD schematics, and table grids remain 100% vector-exact.
 2. **Target Alphabet Glyph Verification (Zero Tofu)**: Pre-validates every required Unicode code point against the target TrueType/OpenType font (`fitz.Font.has_glyph`) before rendering (e.g., Mongolian `ӨөҮү`, Kazakh `ӘәҒғҚқҢңӨөҰұҮүҺһІі`, Uzbek `OʻoʻGʻgʻ`).
-3. **Typography Auto-Shrink & Color Fidelity**: Translated technical prose frequently expands by 15–35%. A step-down fitting loop (`0.5 pt` steps down to `4.5 pt`) fits text into original `bbox` boundaries while retaining original RGB colors (e.g. white text on dark headers) and bold/regular weights.
-4. **Audit & Surgical Patching Loop**: Multi-pass line audit compares original vs. translated PDFs (normalizing PyMuPDF non-breaking spaces `\xa0`) and allows surgical coordinate patching (`pdf_patch_regions`) without re-laying out approved pages.
+3. **Typography Auto-Shrink & Color Fidelity**: Translated technical prose frequently expands by 15–35%. A step-down fitting loop (`0.5 pt` steps down to `4.5 pt`) fits text into original `bbox` boundaries while retaining original RGB colors (e.g. white text on dark headers) and bold/regular weights, preserving original text rotation (`0°`, `90°`, `180°`, `270°`).
+4. **RTL (Arabic Dialects & Hebrew) + Selective Layout Mirroring**: Renders Arabic/Hebrew via MuPDF HarfBuzz (`insert_htmlbox` with `<p dir="rtl">`) to guarantee proper contextual letter shaping and BiDi ordering of embedded numbers/codes (`1000 V`, `ISO 9001`), supports **Arabic dialect selection** (`msa`, `egyptian`, `gulf`, `levantine`, `maghrebi`), and performs **selective horizontal mirroring** (`mirror_layout="auto"`): table columns, headers, and axis-aligned dividers mirror Right-to-Left while vector diagrams/schematics, raster images, and arrow callouts stay anchored in place.
+5. **Audit & Surgical Patching Loop**: Multi-pass line audit compares original vs. translated PDFs (normalizing PyMuPDF non-breaking spaces `\xa0`) and allows surgical coordinate patching (`pdf_patch_regions`) without re-laying out approved pages.
 
 ---
 
@@ -22,9 +23,9 @@ This repository implements the **Open-Core** foundation (complete MCP/OpenAPI se
 | Capability | Public Open-Core (This Repo) | Private Production Extensions *(Not Included)* |
 |---|---|---|
 | **Agent Protocols** | Full MCP JSON-RPC 2.0 (`stdio`) + HTTP/OpenAPI 3.1.0 bridge + CLI | Multi-tenant queue & worker orchestration |
-| **PDF Vector Engine** | In-place PyMuPDF redaction, auto-shrink, surgical `bbox` patcher | Multi-column table cell splitter, rotated CAD callout detector |
+| **PDF Vector Engine** | In-place PyMuPDF redaction, auto-shrink, RTL BiDi + selective table mirroring, surgical `bbox` patcher | Multi-row complex table parser, semantic CAD arrow re-anchoring |
 | **Scanned / Raster PDFs** | Vector text layer required | Hybrid PaddleOCR / VLM extraction + background inpainting |
-| **Translation & TM** | LLM adapter (Gemini / OpenAI / OpenRouter / Ollama) + JSON cache | Domain Translation Memory (TM) + fuzzy matching + industrial glossaries |
+| **Translation & TM** | LLM adapter (Gemini / OpenAI / OpenRouter / Ollama) + Arabic dialect selector (`msa`/`egyptian`/`gulf`/`levantine`/`maghrebi`) + JSON cache | Domain Translation Memory (TM) + fuzzy matching + industrial glossaries |
 | **Quality Assurance** | Text-diff residual auditor + PNG preview exporter | Automated multimodal VLM collision/overflow detector (`VisualQAPlugin`) |
 
 ```mermaid

@@ -93,6 +93,20 @@ def inspect_pdf(pdf_path: str, sample_pages: int = 2) -> Dict[str, object]:
     }
 
 
+def block_has_horizontal_columns(line_bboxes: Sequence[Sequence[float]]) -> bool:
+    """Return True if any two lines in a PyMuPDF block sit on the same row separated horizontally."""
+    for i in range(len(line_bboxes)):
+        b1 = line_bboxes[i]
+        for j in range(i + 1, len(line_bboxes)):
+            b2 = line_bboxes[j]
+            y_overlap = min(b1[3], b2[3]) - max(b1[1], b2[1])
+            if y_overlap > 2.0:
+                x_gap = max(b2[0] - b1[2], b1[0] - b2[2])
+                if x_gap > 8.0:
+                    return True
+    return False
+
+
 def extract_segments(
     pdf_path: str,
     output_cache_path: str,
@@ -116,16 +130,21 @@ def extract_segments(
             if "lines" not in b:
                 continue
             block_lines: List[str] = []
+            line_bboxes: List[Sequence[float]] = []
             for line in b["lines"]:
                 line_text = "".join(span["text"] for span in line["spans"]).strip()
                 if line_text:
                     block_lines.append(line_text)
+                    line_bboxes.append(line["bbox"])
             if not block_lines:
                 continue
 
-            candidates = [" ".join(block_lines)]
-            if len(block_lines) > 1:
-                candidates.extend(block_lines)
+            if block_has_horizontal_columns(line_bboxes):
+                candidates = list(block_lines)
+            else:
+                candidates = [" ".join(block_lines)]
+                if len(block_lines) > 1:
+                    candidates.extend(block_lines)
 
             for cand in candidates:
                 normalized = " ".join(cand.split())

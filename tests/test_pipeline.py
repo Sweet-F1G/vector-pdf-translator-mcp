@@ -10,8 +10,8 @@ import fitz
 
 from pdf_layout_mcp.core.auditor import audit_pdf
 from pdf_layout_mcp.core.extractor import extract_segments, inspect_pdf, is_protected_or_numeric
-from pdf_layout_mcp.core.fonts import verify_font_glyphs
-from pdf_layout_mcp.core.llm_adapter import LLMTranslator, translate_cache_file
+from pdf_layout_mcp.core.fonts import is_rtl_language, verify_font_glyphs
+from pdf_layout_mcp.core.llm_adapter import LLMTranslator, build_translation_prompt, translate_cache_file
 from pdf_layout_mcp.core.plugins import load_plugins
 from pdf_layout_mcp.core.renderer import apply_translations, patch_regions, render_preview
 from pdf_layout_mcp.server.http_bridge import generate_openapi_spec
@@ -216,3 +216,124 @@ def test_open_core_plugin_registry_defaults() -> None:
     assert plugins["mode"] == "open-core"
     assert plugins["layout_plugin"].name == "open-core-baseline"
     assert plugins["visual_qa_plugin"].name == "open-core-manual-preview"
+
+
+def test_rtl_font_and_arabic_dialect_prompts() -> None:
+    assert is_rtl_language("Arabic") is True
+    assert is_rtl_language("ar-gulf") is True
+    assert is_rtl_language("he") is True
+    assert is_rtl_language("uz") is False
+
+    res_ar = verify_font_glyphs(target_lang="ar")
+    res_he = verify_font_glyphs(target_lang="he")
+    assert res_ar["ok"] is True and res_ar["rtl_script"] is True
+    assert res_he["ok"] is True and res_he["rtl_script"] is True
+
+    prompt_eg = build_translation_prompt(
+        ["Cable voltage 1000 V per ISO 9001"],
+        source_lang="English",
+        target_lang="Arabic",
+        dialect="egyptian",
+    )
+    assert "Egyptian Arabic" in prompt_eg
+    assert "NEVER manually reverse letters or digits" in prompt_eg
+
+    prompt_msa = build_translation_prompt(
+        ["Nominal current"],
+        source_lang="English",
+        target_lang="Arabic",
+    )
+    assert "Modern Standard Arabic" in prompt_msa
+
+
+def test_rtl_selective_mirroring_preserves_diagrams(tmp_path: Path) -> None:
+    src_pdf = tmp_path / "rtl_src.pdf"
+    out_pdf = tmp_path / "rtl_out.pdf"
+    cache_json = tmp_path / "rtl_cache.json"
+
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=600)
+    # 1. Symmetric banner
+    page.draw_rect(fitz.Rect(40, 40, 555, 85), color=(0, 0.25, 0.55), fill=(0, 0.25, 0.55))
+    # 2. Asymmetric table (left col: 40..250, right col: 250..555)
+    page.draw_rect(fitz.Rect(40, 110, 555, 200), color=(0, 0, 0), width=1.0)
+    page.draw_line(fitz.Point(250, 110), fitz.Point(250, 200), color=(0, 0, 0), width=1.0)
+    # 3. Protected schematic circle at left (100..200, 300..400) with diagonal pointer arrow
+    page.draw_circle(fitz.Point(150, 350), 50, color=(0.8, 0.1, 0.1), width=1.5)
+    page.draw_line(fitz.Point(200, 350), fitz.Point(230, 330), color=(0, 0, 0), width=1.0)
+
+    page.insert_text(fitz.Point(55, 68), "CABLE CATALOG", fontsize=15, color=(1, 1, 1))
+    page.insert_text(fitz.Point(55, 145), "Nominal voltage", fontsize=11, color=(0, 0, 0))
+    page.insert_text(fitz.Point(265, 145), "1000 V ISO 9001", fontsize=11, color=(0, 0, 0))
+    page.insert_text(fitz.Point(235, 335), "Copper core", fontsize=10, color=(0, 0, 0))
+    doc.save(str(src_pdf))
+    doc.close()
+
+    extract_segments(str(src_pdf), str(cache_json))
+    cache = json.loads(cache_json.read_text(encoding="utf-8"))
+    for key in list(cache.keys()):
+        if "CABLE CATALOG" in key:
+            cache[key] = "كتالوج الكابلات"
+        elif "Nominal voltage" in key:
+            cache[key] = "الجهد الاسمي"
+        elif "1000 V" in key:
+            cache[key] = "1000 V حسب ISO 9001"
+        elif "Copper core" in key:
+            cache[key] = "قلب نحاسي"
+    cache_json.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    res = apply_translations(
+        str(src_pdf),
+        str(out_pdf),
+        str(cache_json),
+        target_lang="Arabic",
+        mirror_layout="auto",
+    )
+    assert res["rtl_mode"] is True
+    assert res["mirror_layout"] == "auto"
+    assert res["mirrored_drawings"] >= 1
+
+    out_doc = fitz.open(str(out_pdf))
+    out_page = out_doc[0]
+    drawings = out_page.get_drawings()
+
+    # Protected schematic circle MUST stay intact around Rect(100, 300, 200, 400)
+    assert any(
+        abs(d["rect"].x0 - 100.0) < 1.5 and abs(d["rect"].y0 - 300.0) < 1.5 and abs(d["rect"].x1 - 200.0) < 1.5
+        for d in drawings
+    )
+    # Vertical table divider MUST be mirrored from x=250 to x = 595 - 250 = 345
+    assert any(
+        abs(d["rect"].x0 - 345.0) < 1.5 and abs(d["rect"].x1 - 345.0) < 1.5 and abs(d["rect"].y0 - 110.0) < 1.5
+        for d in drawings
+    )
+
+    # Check word-level placement: table parameter words moved right (> 345),
+    # table value words moved left (< 345), while schematic callout stayed near circle (< 330)
+    param_x0s = []
+    value_x0s = []
+    callout_x0s = []
+    for x0, y0, x1, _y1, word, *_rest in out_page.get_text("words"):
+        if 125 <= y0 <= 170:
+            if x0 > 350 and "9001" not in word:
+                param_x0s.append(x0)
+            elif x1 < 345:
+                value_x0s.append(x0)
+        if 310 <= y0 <= 360:
+            callout_x0s.append(x0)
+
+    assert len(param_x0s) >= 1
+    assert len(value_x0s) >= 1
+    assert any(x < 330 for x in callout_x0s)
+    out_text = " ".join(out_page.get_text().split())
+    assert "ISO 9001" in out_text
+    assert "V" in out_text
+
+    # Verify Hebrew surgical patch directly on the RTL document
+    patch_res = patch_regions(
+        str(out_pdf),
+        patches=[{"page_index": 0, "rect": [40, 480, 555, 510], "text": "הערה טכנית 1000 V"}],
+    )
+    assert patch_res["patches_applied"] == 1
+    assert patch_res["details"][0]["rtl"] is True
+    out_doc.close()
