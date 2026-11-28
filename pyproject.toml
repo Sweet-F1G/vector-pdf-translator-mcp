@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf-layout-mcp"
+version = "0.1.0"
+description = "Universal MCP server, local HTTP/OpenAPI bridge, and CLI for layout-preserving PDF translation via any AI agent or LLM."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "AGPL-3.0-or-later"}
+dependencies = [
+    "PyMuPDF>=1.24.0",
+    "requests>=2.31.0",
+    "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[project.scripts]
+pdf-layout-mcp = "pdf_layout_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

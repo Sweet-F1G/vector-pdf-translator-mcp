@@ -1,0 +1,502 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PDF Layout Translator Local Agent Bridge",
+    "version": "0.1.0",
+    "description": "Local HTTP/OpenAPI bridge for layout-preserving PDF translation."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8765"
+    }
+  ],
+  "paths": {
+    "/tools/pdf_inspect": {
+      "post": {
+        "operationId": "pdf_inspect",
+        "summary": "Inspect PDF page count, embedded fonts, page dimensions, and sample text blocks with bounding boxes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pdf_path": {
+                    "type": "string",
+                    "description": "Absolute path to the source PDF file."
+                  },
+                  "sample_pages": {
+                    "type": "integer",
+                    "default": 2,
+                    "description": "Number of pages to sample."
+                  }
+                },
+                "required": [
+                  "pdf_path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_verify_font": {
+      "post": {
+        "operationId": "pdf_verify_font",
+        "summary": "Verify that a font supports every character/glyph needed for the target language (preventing tofu boxes).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "font_path": {
+                    "type": "string",
+                    "description": "Optional path to TTF/OTF font; defaults to bundled/system Arial."
+                  },
+                  "sample_text": {
+                    "type": "string",
+                    "description": "Sample characters to verify."
+                  },
+                  "target_lang": {
+                    "type": "string",
+                    "description": "Language code preset (mn, uz, uz_cyrl, kk, tr, vi, de, fr, es, ru, uk)."
+                  },
+                  "output_png": {
+                    "type": "string",
+                    "description": "Optional path to save visual PNG glyph preview."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_extract_segments": {
+      "post": {
+        "operationId": "pdf_extract_segments",
+        "summary": "Extract unique translatable text blocks/lines from a PDF into a persistent JSON cache, protecting numbers, formulas, standards, and URLs.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pdf_path": {
+                    "type": "string",
+                    "description": "Absolute path to the source PDF."
+                  },
+                  "output_cache_path": {
+                    "type": "string",
+                    "description": "Path to write/update translations_cache.json."
+                  },
+                  "pages": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Optional 0-indexed page numbers to extract."
+                  },
+                  "extra_protected_patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional regex strings for domain codes that must never be translated."
+                  }
+                },
+                "required": [
+                  "pdf_path",
+                  "output_cache_path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_translate_cache": {
+      "post": {
+        "operationId": "pdf_translate_cache",
+        "summary": "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "cache_path": {
+                    "type": "string",
+                    "description": "Path to translations_cache.json."
+                  },
+                  "source_lang": {
+                    "type": "string",
+                    "description": "Source language name or code (e.g. 'Russian', 'English')."
+                  },
+                  "target_lang": {
+                    "type": "string",
+                    "description": "Target language name or code (e.g. 'Mongolian', 'Uzbek')."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "gemini",
+                      "openai",
+                      "openrouter",
+                      "ollama",
+                      "manual"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "Optional model override."
+                  },
+                  "glossary": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Mandatory terminology map."
+                  },
+                  "protected_terms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Tokens that must stay verbatim."
+                  },
+                  "batch_size": {
+                    "type": "integer",
+                    "default": 25
+                  }
+                },
+                "required": [
+                  "cache_path",
+                  "source_lang",
+                  "target_lang"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_apply_translations": {
+      "post": {
+        "operationId": "pdf_apply_translations",
+        "summary": "Redact source text without touching vector line art or background images, and insert translated text in-place with auto-shrink fitting.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input_pdf": {
+                    "type": "string",
+                    "description": "Path to source PDF."
+                  },
+                  "output_pdf": {
+                    "type": "string",
+                    "description": "Path to write translated PDF."
+                  },
+                  "cache_path": {
+                    "type": "string",
+                    "description": "Path to populated translations_cache.json."
+                  },
+                  "regular_font": {
+                    "type": "string",
+                    "description": "Optional regular TTF/OTF font path."
+                  },
+                  "bold_font": {
+                    "type": "string",
+                    "description": "Optional bold TTF/OTF font path."
+                  },
+                  "min_fontsize": {
+                    "type": "number",
+                    "default": 4.5
+                  },
+                  "pages": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Optional 0-indexed pages to process (e.g. [0] for single-page test)."
+                  }
+                },
+                "required": [
+                  "input_pdf",
+                  "output_pdf",
+                  "cache_path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_audit": {
+      "post": {
+        "operationId": "pdf_audit",
+        "summary": "Audit a translated PDF against the original PDF to detect any residual untranslated source-language lines and their bounding boxes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "original_pdf": {
+                    "type": "string"
+                  },
+                  "translated_pdf": {
+                    "type": "string"
+                  },
+                  "output_report_path": {
+                    "type": "string"
+                  },
+                  "min_word_len": {
+                    "type": "integer",
+                    "default": 3
+                  },
+                  "extra_protected_patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "original_pdf",
+                  "translated_pdf"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_patch_regions": {
+      "post": {
+        "operationId": "pdf_patch_regions",
+        "summary": "Surgically redact and replace specific bounding boxes in an already translated PDF without re-laying out the rest of the document.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pdf_path": {
+                    "type": "string",
+                    "description": "Target translated PDF to update in place."
+                  },
+                  "patches": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "page_index": {
+                          "type": "integer"
+                        },
+                        "rect": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 4,
+                          "maxItems": 4
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "is_bold": {
+                          "type": "boolean",
+                          "default": false
+                        },
+                        "size": {
+                          "type": "number",
+                          "default": 10.0
+                        },
+                        "color": {
+                          "default": 0
+                        },
+                        "align": {
+                          "type": "integer",
+                          "default": 0
+                        }
+                      },
+                      "required": [
+                        "page_index",
+                        "rect",
+                        "text"
+                      ]
+                    }
+                  },
+                  "regular_font": {
+                    "type": "string"
+                  },
+                  "bold_font": {
+                    "type": "string"
+                  },
+                  "min_fontsize": {
+                    "type": "number",
+                    "default": 4.0
+                  }
+                },
+                "required": [
+                  "pdf_path",
+                  "patches"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tools/pdf_render_preview": {
+      "post": {
+        "operationId": "pdf_render_preview",
+        "summary": "Render selected 0-indexed PDF pages to PNG files so an AI agent or user can visually inspect layout fidelity.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pdf_path": {
+                    "type": "string"
+                  },
+                  "pages": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "output_dir": {
+                    "type": "string"
+                  },
+                  "dpi": {
+                    "type": "integer",
+                    "default": 150
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "default": "preview_page"
+                  }
+                },
+                "required": [
+                  "pdf_path",
+                  "pages",
+                  "output_dir"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool execution result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

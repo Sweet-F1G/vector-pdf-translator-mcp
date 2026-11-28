@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "pdf-layout-translator": {
+      "command": "/path/to/pdf-layout-mcp/.venv/bin/python3",
+      "args": [
+        "-m",
+        "pdf_layout_mcp",
+        "serve-mcp"
+      ],
+      "env": {
+        "PDF_TRANSLATE_PROVIDER": "gemini",
+        "GEMINI_API_KEY": "${GEMINI_API_KEY}"
+      }
+    }
+  }
+}
