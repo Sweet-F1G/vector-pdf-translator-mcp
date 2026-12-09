@@ -1,5 +1,7 @@
 # `vector-pdf-translator-mcp` — Open-Core AI Add-On for Layout-Preserving PDF Translation
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/sweet-f1g/vector-pdf-translator-mcp)](https://m8ven.ai/mcp/sweet-f1g/vector-pdf-translator-mcp?s=readme)
+
 > **Local MCP server, HTTP/OpenAPI bridge, and CLI** allowing AI agents (**Claude Desktop, Antigravity, Cursor, Gemini CLI, ChatGPT, Open WebUI**) to translate complex vector PDFs while preserving schematics, table borders, brand banners, and typography.
 
 ---

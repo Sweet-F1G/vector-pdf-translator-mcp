@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import shutil
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
@@ -40,7 +41,30 @@ def _line_dir_to_rotation(line_dir: Optional[Sequence[float]]) -> int:
 
 
 def _is_full_page_bg(rect: fitz.Rect, page_w: float, page_h: float) -> bool:
-    return rect.width > 0.9 * page_w and rect.height > 0.9 * page_h
+    if rect.width > 0.9 * page_w and rect.height > 0.9 * page_h:
+        return True
+    # Also treat single full-height half-page covers on 2-up landscape spreads as background layers
+    if page_w > page_h * 1.15 and rect.width > 0.45 * page_w and rect.height > 0.9 * page_h:
+        return True
+    return False
+
+
+def _is_top_banner_bg(rect: fitz.Rect, page_w: float, page_h: float) -> bool:
+    """Return True for decorative raster header strips running behind page titles."""
+    return rect.y0 <= 5.0 and rect.y1 <= 0.13 * page_h and rect.width > 0.08 * page_w
+
+
+def _is_pale_watermark_drawing(drawing: Dict[str, object]) -> bool:
+    """Return True for faint unstroked watermark washes that should not block table mirroring."""
+    fill = drawing.get("fill")
+    color = drawing.get("color")
+    fill_opacity = drawing.get("fill_opacity")
+    if fill_opacity is not None and float(fill_opacity) < 0.35:
+        return True
+    if color is None and isinstance(fill, (tuple, list)) and len(fill) >= 3:
+        if min(float(fill[0]), float(fill[1]), float(fill[2])) >= 0.85:
+            return True
+    return False
 
 
 def _is_orthogonal_drawing(drawing: Dict[str, object]) -> bool:
@@ -61,6 +85,30 @@ def _is_orthogonal_drawing(drawing: Dict[str, object]) -> bool:
     return True
 
 
+def _is_narrow_shaded_box(rect: fitz.Rect, page_w: float, page_h: float) -> bool:
+    """Return True for asymmetric shaded xref=0 boxes (e.g. half-column table headers) that cannot mirror."""
+    if _is_full_page_bg(rect, page_w, page_h) or _is_top_banner_bg(rect, page_w, page_h):
+        return False
+    half_w = page_w / 2.0 if page_w > page_h * 1.15 else page_w
+    return rect.height >= 12.0 and rect.width < 0.60 * half_w
+
+
+def _collect_wide_bg_bars(page: fitz.Page) -> List[fitz.Rect]:
+    """Collect wide xref=0 color bars so text inside them mirrors symmetrically within the bar bounds."""
+    page_w, page_h = page.rect.width, page.rect.height
+    half_w = page_w / 2.0 if page_w > page_h * 1.15 else page_w
+    bars: List[fitz.Rect] = []
+    for img in page.get_image_info(xrefs=True):
+        if int(img.get("xref", 0) or 0) > 0:
+            continue
+        bbox = fitz.Rect(img["bbox"])
+        if _is_full_page_bg(bbox, page_w, page_h) or _is_top_banner_bg(bbox, page_w, page_h):
+            continue
+        if bbox.height >= 12.0 and bbox.width >= 0.60 * half_w:
+            bars.append(bbox)
+    return bars
+
+
 def _analyze_page_graphics(page: fitz.Page) -> Tuple[List[fitz.Rect], List[Dict[str, object]]]:
     """Separate protected graphic/diagram zones from mirror-safe orthogonal table/banner drawings."""
     page_w, page_h = page.rect.width, page.rect.height
@@ -69,52 +117,94 @@ def _analyze_page_graphics(page: fitz.Page) -> Tuple[List[fitz.Rect], List[Dict[
 
     for img in page.get_image_info(xrefs=True):
         bbox = fitz.Rect(img["bbox"])
-        if not _is_full_page_bg(bbox, page_w, page_h):
-            protected_zones.append(bbox)
+        if int(img.get("xref", 0) or 0) <= 0:
+            if _is_narrow_shaded_box(bbox, page_w, page_h):
+                protected_zones.append(bbox)
+            continue
+        if _is_full_page_bg(bbox, page_w, page_h) or _is_top_banner_bg(bbox, page_w, page_h):
+            continue
+        protected_zones.append(bbox)
 
     for drawing in page.get_drawings():
         rect = fitz.Rect(drawing["rect"])
-        if _is_full_page_bg(rect, page_w, page_h):
+        if _is_full_page_bg(rect, page_w, page_h) or _is_pale_watermark_drawing(drawing):
             continue
         if _is_orthogonal_drawing(drawing):
             candidate_orthogonals.append(drawing)
         else:
             protected_zones.append(rect)
 
-    # Only keep orthogonal drawings completely clear of protected schematic zones
-    safe_orthogonals: List[Dict[str, object]] = []
-    for d in candidate_orthogonals:
-        r = fitz.Rect(d["rect"])
-        if any(r.intersects(pz + (-2.0, -2.0, 2.0, 2.0)) for pz in protected_zones):
-            continue
-        safe_orthogonals.append(d)
+    # Expand protected zones across connected orthogonal diagram primitives (e.g. pointer stems + boxes)
+    # while skipping page-wide header/footer bars so symmetric page chrome still mirrors cleanly.
+    remaining = list(candidate_orthogonals)
+    changed = True
+    while changed and remaining:
+        changed = False
+        next_remaining: List[Dict[str, object]] = []
+        for d in remaining:
+            r = fitz.Rect(d["rect"])
+            is_wide_bar = r.width > 0.45 * page_w
+            if not is_wide_bar and any(r.intersects(pz + (-3.0, -3.0, 3.0, 3.0)) for pz in protected_zones):
+                protected_zones.append(r)
+                changed = True
+            else:
+                next_remaining.append(d)
+        remaining = next_remaining
 
-    return protected_zones, safe_orthogonals
+    return protected_zones, remaining
 
 
-def _mirror_rect_x(rect: fitz.Rect, page_width: float) -> fitz.Rect:
-    return fitz.Rect(page_width - rect.x1, rect.y0, page_width - rect.x0, rect.y1)
+def _mirror_bounds_for_rect(rect: fitz.Rect, page_w: float, page_h: float) -> Tuple[float, float]:
+    """Mirror within each half-page independently when the PDF is a two-page landscape spread."""
+    if page_w > page_h * 1.15:
+        half = page_w / 2.0
+        if rect.x1 <= half + 4.0:
+            return (0.0, half)
+        if rect.x0 >= half - 4.0:
+            return (half, page_w)
+    return (0.0, page_w)
 
 
-def _is_near_protected_zone(rect: fitz.Rect, protected_zones: Sequence[fitz.Rect], margin: float = 16.0) -> bool:
+def _mirror_rect_x(
+    rect: fitz.Rect,
+    page_width: float,
+    page_height: float = 0.0,
+    bars: Sequence[fitz.Rect] = (),
+) -> fitz.Rect:
+    y_mid = (rect.y0 + rect.y1) / 2.0
+    for bar in bars:
+        if bar.y0 - 2.0 <= y_mid <= bar.y1 + 2.0 and rect.x0 >= bar.x0 - 2.0 and rect.x1 <= bar.x1 + 2.0:
+            return fitz.Rect(bar.x0 + bar.x1 - rect.x1, rect.y0, bar.x0 + bar.x1 - rect.x0, rect.y1)
+    x_min, x_max = _mirror_bounds_for_rect(rect, page_width, page_height)
+    return fitz.Rect(x_min + x_max - rect.x1, rect.y0, x_min + x_max - rect.x0, rect.y1)
+
+
+def _is_near_protected_zone(rect: fitz.Rect, protected_zones: Sequence[fitz.Rect], margin: float = 6.0) -> bool:
     expanded = fitz.Rect(rect.x0 - margin, rect.y0 - margin, rect.x1 + margin, rect.y1 + margin)
     return any(expanded.intersects(pz) for pz in protected_zones)
 
 
-def _redraw_mirrored_drawings(page: fitz.Page, drawings: Sequence[Dict[str, object]], page_width: float) -> None:
-    """Redraw orthogonal vector lines and rectangles mirrored horizontally across page_width."""
+def _redraw_mirrored_drawings(
+    page: fitz.Page,
+    drawings: Sequence[Dict[str, object]],
+    page_width: float,
+    page_height: float,
+) -> None:
+    """Redraw orthogonal vector lines and rectangles mirrored horizontally within page bounds."""
     shape = page.new_shape()
     for d in drawings:
+        d_rect = fitz.Rect(d["rect"])
+        x_min, x_max = _mirror_bounds_for_rect(d_rect, page_width, page_height)
         for item in d.get("items") or []:  # type: ignore[attr-defined]
             kind = item[0]
             if kind == "re":
                 r = fitz.Rect(item[1])
-                shape.draw_rect(_mirror_rect_x(r, page_width))
+                shape.draw_rect(fitz.Rect(x_min + x_max - r.x1, r.y0, x_min + x_max - r.x0, r.y1))
             elif kind == "l":
                 p1, p2 = item[1], item[2]
                 shape.draw_line(
-                    fitz.Point(page_width - p1.x, p1.y),
-                    fitz.Point(page_width - p2.x, p2.y),
+                    fitz.Point(x_min + x_max - p1.x, p1.y),
+                    fitz.Point(x_min + x_max - p2.x, p2.y),
                 )
         shape.finish(
             color=d.get("color"),  # type: ignore[arg-type]
@@ -124,6 +214,19 @@ def _redraw_mirrored_drawings(page: fitz.Page, drawings: Sequence[Dict[str, obje
             stroke_opacity=float(d.get("stroke_opacity") or 1.0),  # type: ignore[arg-type]
         )
     shape.commit()
+
+
+_PHONE_RE = re.compile(r"(\+\d[\d\s\-]{5,}\d)")
+
+
+def _format_rtl_paragraph(line: str) -> str:
+    if not contains_rtl_chars(line):
+        return f'<p dir="ltr" style="text-align: right;">{html.escape(line)}</p>'
+    return (
+        '<p dir="rtl">'
+        + _PHONE_RE.sub(r'<span dir="ltr" style="direction: ltr; unicode-bidi: isolate;">\1</span>', html.escape(line))
+        + "</p>"
+    )
 
 
 def _insert_rtl_htmlbox(
@@ -146,16 +249,16 @@ def _insert_rtl_htmlbox(
         archive = fitz.Archive(font_dir)
 
     r_i, g_i, b_i = (int(round(c * 255)) for c in color)
-    paragraphs = "".join(
-        f'<p dir="rtl">{html.escape(line)}</p>'
-        for line in (text.splitlines() or [text])
-    )
+    paragraphs = "".join(_format_rtl_paragraph(line) for line in (text.splitlines() or [text]))
+    tight_single_line = ("\n" not in text) and (rect.height <= fontsize * 1.8)
+    line_height = 1.02 if tight_single_line else 1.15
+    eff_min = min(min_fontsize, 3.5) if tight_single_line else min_fontsize
     css = (
         f'@font-face {{ font-family: "TargetFont"; src: url("{font_name}"); }} '
         f'* {{ font-family: "TargetFont", sans-serif; font-size: {fontsize:.2f}pt; '
-        f'color: rgb({r_i}, {g_i}, {b_i}); margin: 0; padding: 0; line-height: 1.15; }}'
+        f'color: rgb({r_i}, {g_i}, {b_i}); margin: 0; padding: 0; line-height: {line_height}; }}'
     )
-    scale_low = max(0.15, min(1.0, min_fontsize / max(fontsize, 1.0)))
+    scale_low = max(0.15, min(1.0, eff_min / max(fontsize, 1.0)))
     spare, scale = page.insert_htmlbox(
         rect,
         paragraphs,
@@ -165,7 +268,10 @@ def _insert_rtl_htmlbox(
         rotate=rotate,
     )
     if spare < 0:
-        expanded = fitz.Rect(rect.x0 - 3.0, rect.y0 - 2.0, rect.x1 + 3.0, rect.y1 + 6.0)
+        if tight_single_line:
+            expanded = fitz.Rect(rect.x0 - 4.0, rect.y0 - 0.5, rect.x1 + 4.0, rect.y1 + 0.5)
+        else:
+            expanded = fitz.Rect(rect.x0 - 3.0, rect.y0 - 2.0, rect.x1 + 3.0, rect.y1 + 6.0)
         _, scale = page.insert_htmlbox(
             expanded,
             paragraphs,
@@ -190,8 +296,20 @@ def _insert_ltr_textbox(
     rotate: int = 0,
 ) -> float:
     """Render LTR text inside rect with dynamic step-down auto-shrink."""
+    tight_single_line = ("\n" not in text) and (rect.height <= fontsize * 1.8)
+    eff_min = min(min_fontsize, 3.5) if tight_single_line else min_fontsize
     fs = float(fontsize)
-    while fs >= min_fontsize:
+
+    if tight_single_line and rotate in {0, 180}:
+        try:
+            font_obj = fitz.Font(fontfile=fontfile)
+            avail_w = max(rect.width, 1.0)
+            while fs > eff_min and font_obj.text_length(text, fontsize=fs) > avail_w:
+                fs -= 0.4
+        except Exception:
+            pass
+
+    while fs >= eff_min:
         rc = page.insert_textbox(
             rect,
             text,
@@ -206,18 +324,21 @@ def _insert_ltr_textbox(
             return fs
         fs -= 0.5
 
-    expanded = fitz.Rect(rect.x0 - 1.0, rect.y0 - 1.0, rect.x1 + 6.0, rect.y1 + 4.0)
+    if tight_single_line:
+        expanded = fitz.Rect(rect.x0 - 2.0, rect.y0 - 0.5, rect.x1 + 5.0, rect.y1 + 0.5)
+    else:
+        expanded = fitz.Rect(rect.x0 - 1.0, rect.y0 - 1.0, rect.x1 + 6.0, rect.y1 + 4.0)
     page.insert_textbox(
         expanded,
         text,
-        fontsize=min_fontsize,
+        fontsize=eff_min,
         fontname=fontname,
         fontfile=fontfile,
         color=color,
         align=align,
         rotate=rotate,
     )
-    return min_fontsize
+    return eff_min
 
 
 def _should_use_rtl(rtl_flag: Optional[bool], texts: Sequence[str], target_lang: Optional[str] = None) -> bool:
@@ -272,13 +393,14 @@ def apply_translations(
 
     for page_idx in page_indices:
         page = doc[page_idx]
-        page_w = page.rect.width
+        page_w, page_h = page.rect.width, page.rect.height
         text_page = page.get_text("dict")
         replacements: List[Dict[str, object]] = []
 
         protected_zones, safe_orthogonals = (
             _analyze_page_graphics(page) if effective_mirror in {"auto", "page"} else ([], [])
         )
+        wide_bg_bars = _collect_wide_bg_bars(page) if effective_mirror in {"auto", "page"} else []
 
         for block in text_page.get("blocks", []):
             if "lines" not in block:
@@ -301,6 +423,7 @@ def apply_translations(
                 replacements.append({
                     "rect": fitz.Rect(block["bbox"]),
                     "text": str(cache[clean_full]),
+                    "is_translated": True,
                     "is_bold": is_bold,
                     "color": int_to_rgb(s0.get("color", 0)),
                     "size": float(s0.get("size", 10.0)),
@@ -311,12 +434,14 @@ def apply_translations(
             else:
                 for line_str, line_bbox, spans, rot in block_lines:
                     clean_line = " ".join(line_str.split())
+                    s0 = spans[0]
+                    is_bold = "bold" in s0.get("font", "").lower() or "semibold" in s0.get("font", "").lower() or bool(s0.get("flags", 0) & 16)
+                    lrect = fitz.Rect(line_bbox)
                     if clean_line in cache and str(cache[clean_line]).strip():
-                        s0 = spans[0]
-                        is_bold = "bold" in s0.get("font", "").lower() or "semibold" in s0.get("font", "").lower() or bool(s0.get("flags", 0) & 16)
                         replacements.append({
-                            "rect": fitz.Rect(line_bbox),
+                            "rect": lrect,
                             "text": str(cache[clean_line]),
+                            "is_translated": True,
                             "is_bold": is_bold,
                             "color": int_to_rgb(s0.get("color", 0)),
                             "size": float(s0.get("size", 10.0)),
@@ -324,16 +449,31 @@ def apply_translations(
                             "align": 0,
                         })
                         replaced_lines += 1
+                    elif effective_mirror in {"auto", "page"} and (
+                        effective_mirror == "page" or not _is_near_protected_zone(lrect, protected_zones)
+                    ):
+                        # Mirror untranslated numbers, codes, emails, and phones with their table/column
+                        replacements.append({
+                            "rect": lrect,
+                            "text": line_str,
+                            "is_translated": False,
+                            "is_bold": is_bold,
+                            "color": int_to_rgb(s0.get("color", 0)),
+                            "size": float(s0.get("size", 10.0)),
+                            "rotate": rot,
+                            "align": 0,
+                        })
 
-        # Decide which orthogonal drawings must be mirrored (skip strictly symmetric centered boxes unless overlapping)
+        # Decide which orthogonal drawings must be mirrored within their page-half bounds
         drawings_to_redraw: List[Dict[str, object]] = []
         if effective_mirror in {"auto", "page"} and safe_orthogonals:
-            # Redact & redraw safe orthogonals if any asymmetric table divider/box exists,
-            # preserving paint order of overlapping boxes/lines.
-            has_asymmetric = any(
-                abs(((d["rect"].x0 + d["rect"].x1) / 2.0) - (page_w / 2.0)) > 2.0
-                for d in safe_orthogonals
-            )
+            has_asymmetric = False
+            for d in safe_orthogonals:
+                dr = fitz.Rect(d["rect"])
+                x_min, x_max = _mirror_bounds_for_rect(dr, page_w, page_h)
+                if abs(((dr.x0 + dr.x1) / 2.0) - ((x_min + x_max) / 2.0)) > 2.0:
+                    has_asymmetric = True
+                    break
             if has_asymmetric:
                 drawings_to_redraw = list(safe_orthogonals)
 
@@ -352,7 +492,6 @@ def apply_translations(
             if drawings_to_redraw:
                 for d in drawings_to_redraw:
                     dr = fitz.Rect(d["rect"])
-                    # Expand slightly on line width while ensuring zero overlap with protected schematic zones
                     pad = max(0.5, float(d.get("width") or 1.0))
                     cand = fitz.Rect(dr.x0 - pad, dr.y0 - pad, dr.x1 + pad, dr.y1 + pad)
                     if not any(cand.intersects(pz) for pz in protected_zones):
@@ -361,20 +500,50 @@ def apply_translations(
                     images=fitz.PDF_REDACT_IMAGE_NONE,
                     graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
                 )
-                _redraw_mirrored_drawings(page, drawings_to_redraw, page_w)
+                _redraw_mirrored_drawings(page, drawings_to_redraw, page_w, page_h)
                 mirrored_drawings_total += len(drawings_to_redraw)
 
+            # Precompute mirroring decisions with frozen-text collision avoidance
+            mirror_targets: List[fitz.Rect] = []
+            will_mirror: List[bool] = []
             for item in replacements:
+                trect: fitz.Rect = item["rect"]  # type: ignore[assignment]
+                item_rtl_flag = contains_rtl_chars(str(item["text"]))
+                if effective_mirror in {"auto", "page"} and (rtl_mode or item_rtl_flag):
+                    cand = _mirror_rect_x(trect, page_w, page_h, wide_bg_bars)
+                    ok = effective_mirror == "page" or (
+                        not _is_near_protected_zone(trect, protected_zones)
+                        and not _is_near_protected_zone(cand, protected_zones)
+                    )
+                    mirror_targets.append(cand if ok else trect)
+                    will_mirror.append(ok)
+                else:
+                    mirror_targets.append(trect)
+                    will_mirror.append(False)
+
+            if effective_mirror == "auto":
+                changed_freeze = True
+                while changed_freeze:
+                    changed_freeze = False
+                    frozen_rects = [
+                        replacements[idx]["rect"]  # type: ignore[index]
+                        for idx, m in enumerate(will_mirror)
+                        if not m
+                    ]
+                    for idx, m in enumerate(will_mirror):
+                        if m and _is_near_protected_zone(mirror_targets[idx], frozen_rects, margin=2.0):
+                            will_mirror[idx] = False
+                            mirror_targets[idx] = replacements[idx]["rect"]  # type: ignore[assignment]
+                            changed_freeze = True
+
+            for idx, item in enumerate(replacements):
                 is_bold = bool(item["is_bold"])
                 fontfile = bold_path if is_bold else reg_path
-                target_rect: fitz.Rect = item["rect"]  # type: ignore[assignment]
+                target_rect = mirror_targets[idx]
                 item_text = str(item["text"])
-                item_rtl = rtl_mode or contains_rtl_chars(item_text)
-
-                if item_rtl and effective_mirror in {"auto", "page"}:
-                    if effective_mirror == "page" or not _is_near_protected_zone(target_rect, protected_zones):
-                        target_rect = _mirror_rect_x(target_rect, page_w)
-                        mirrored_text_boxes_total += 1
+                item_rtl = contains_rtl_chars(item_text)
+                if will_mirror[idx]:
+                    mirrored_text_boxes_total += 1
 
                 if item_rtl:
                     _insert_rtl_htmlbox(
@@ -389,9 +558,11 @@ def apply_translations(
                         archive_cache=archive_cache,
                     )
                 else:
+                    # Slight horizontal breathing room prevents font-metric wrapping of LTR codes/numbers/units
+                    ltr_rect = fitz.Rect(target_rect.x0 - 1.0, target_rect.y0 - 0.5, target_rect.x1 + 4.0, target_rect.y1 + 0.5)
                     _insert_ltr_textbox(
                         page=page,
-                        rect=target_rect,
+                        rect=ltr_rect,
                         text=item_text,
                         fontsize=float(item["size"]),  # type: ignore[arg-type]
                         fontname="Font-Bold" if is_bold else "Font-Regular",

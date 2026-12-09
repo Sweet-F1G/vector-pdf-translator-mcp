@@ -9,11 +9,21 @@ from unittest.mock import MagicMock, patch
 import fitz
 
 from pdf_layout_mcp.core.auditor import audit_pdf
-from pdf_layout_mcp.core.extractor import extract_segments, inspect_pdf, is_protected_or_numeric
+from pdf_layout_mcp.core.extractor import (
+    block_has_horizontal_columns,
+    extract_segments,
+    inspect_pdf,
+    is_protected_or_numeric,
+)
 from pdf_layout_mcp.core.fonts import is_rtl_language, verify_font_glyphs
 from pdf_layout_mcp.core.llm_adapter import LLMTranslator, build_translation_prompt, translate_cache_file
 from pdf_layout_mcp.core.plugins import load_plugins
-from pdf_layout_mcp.core.renderer import apply_translations, patch_regions, render_preview
+from pdf_layout_mcp.core.renderer import (
+    _analyze_page_graphics,
+    apply_translations,
+    patch_regions,
+    render_preview,
+)
 from pdf_layout_mcp.server.http_bridge import generate_openapi_spec
 from pdf_layout_mcp.server.mcp_stdio import handle_rpc_message
 
@@ -150,8 +160,22 @@ def test_mcp_jsonrpc_handshake_and_tools() -> None:
 
     list_resp = handle_rpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert list_resp is not None
-    tool_names = {t["name"] for t in list_resp["result"]["tools"]}
-    assert {"pdf_inspect", "pdf_verify_font", "pdf_extract_segments", "pdf_apply_translations", "pdf_audit", "pdf_patch_regions"} <= tool_names
+    tools = list_resp["result"]["tools"]
+    tool_names = {t["name"] for t in tools}
+    assert {
+        "pdf_inspect",
+        "pdf_verify_font",
+        "pdf_extract_segments",
+        "pdf_translate_cache",
+        "pdf_apply_translations",
+        "pdf_audit",
+        "pdf_patch_regions",
+        "pdf_render_preview",
+    } == tool_names
+    for tool in tools:
+        ann = tool.get("annotations", {})
+        for hint in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+            assert isinstance(ann.get(hint), bool), f"{tool['name']} missing boolean {hint}"
 
     call_resp = handle_rpc_message({
         "jsonrpc": "2.0",
@@ -337,3 +361,31 @@ def test_rtl_selective_mirroring_preserves_diagrams(tmp_path: Path) -> None:
     assert patch_res["patches_applied"] == 1
     assert patch_res["details"][0]["rtl"] is True
     out_doc.close()
+
+
+def test_watermark_and_justified_column_guards() -> None:
+    # Justified prose split into adjacent words with <=24.5pt gaps must NOT count as multi-column
+    justified_row = [
+        [50.0, 100.0, 110.0, 112.0],
+        [134.5, 100.0, 175.0, 112.0],
+        [199.5, 100.0, 260.0, 112.0],
+    ]
+    assert block_has_horizontal_columns(justified_row) is False
+
+    # True multi-column row with >25.5pt gutter (even small vertical overlap) MUST split
+    two_col = [
+        [47.5, 392.9, 199.4, 403.7],
+        [307.4, 401.9, 312.0, 412.7],
+    ]
+    assert block_has_horizontal_columns(two_col) is True
+
+    # Pale unstroked curve watermarks must not populate protected_zones
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    shape = page.new_shape()
+    shape.draw_curve(fitz.Point(300, 680), fitz.Point(400, 740), fitz.Point(550, 810))
+    shape.finish(color=None, fill=(0.92, 0.94, 0.97))
+    shape.commit()
+    protected_zones, _safe = _analyze_page_graphics(page)
+    assert protected_zones == []
+    doc.close()

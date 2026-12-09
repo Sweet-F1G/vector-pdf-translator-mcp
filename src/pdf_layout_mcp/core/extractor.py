@@ -94,16 +94,39 @@ def inspect_pdf(pdf_path: str, sample_pages: int = 2) -> Dict[str, object]:
 
 
 def block_has_horizontal_columns(line_bboxes: Sequence[Sequence[float]]) -> bool:
-    """Return True if any two lines in a PyMuPDF block sit on the same row separated horizontally."""
-    for i in range(len(line_bboxes)):
+    """Return True if any two boxes share a horizontal band separated by an empty >25.5pt gutter."""
+    n = len(line_bboxes)
+    for i in range(n):
         b1 = line_bboxes[i]
-        for j in range(i + 1, len(line_bboxes)):
+        for j in range(i + 1, n):
             b2 = line_bboxes[j]
-            y_overlap = min(b1[3], b2[3]) - max(b1[1], b2[1])
-            if y_overlap > 2.0:
-                x_gap = max(b2[0] - b1[2], b1[0] - b2[2])
-                if x_gap > 8.0:
-                    return True
+            band_y0 = max(b1[1], b2[1])
+            band_y1 = min(b1[3], b2[3])
+            if band_y1 - band_y0 <= 1.0:
+                continue
+            left, right = (b1, b2) if b1[0] <= b2[0] else (b2, b1)
+            if right[0] - left[2] <= 25.5:
+                continue
+            # Check whether intermediate tokens on the same visual line bridge the horizontal gap (justified prose)
+            band_yc = (band_y0 + band_y1) / 2.0
+            same_band = [
+                m for m in line_bboxes
+                if min(band_y1, m[3]) - max(band_y0, m[1]) > 1.0
+                and abs(((m[1] + m[3]) / 2.0) - band_yc) <= 2.5
+                and m[2] > left[0]
+                and m[0] < right[2]
+            ]
+            same_band.sort(key=lambda b: b[0])
+            reach = left[2]
+            bridged = True
+            for m in same_band:
+                if m[0] - reach > 25.5:
+                    bridged = False
+                    break
+                if m[2] > reach:
+                    reach = m[2]
+            if not bridged or (right[0] - reach > 25.5):
+                return True
     return False
 
 

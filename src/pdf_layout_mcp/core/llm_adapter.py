@@ -164,7 +164,11 @@ class LLMTranslator:
         if self.provider == "gemini":
             if not self.api_key:
                 raise ValueError("GEMINI_API_KEY is required for provider='gemini'.")
-            url = f"{self.base_url}/models/{self.model}:generateContent?key={self.api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+            headers = {
+                "x-goog-api-key": self.api_key,
+                "Content-Type": "application/json",
+            }
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
@@ -172,7 +176,7 @@ class LLMTranslator:
                     "responseMimeType": "application/json",
                 },
             }
-            resp = requests.post(url, json=payload, timeout=self.timeout)
+            resp = requests.post(url, headers=headers, json=payload, timeout=self.timeout)
             resp.raise_for_status()
             data = resp.json()
             return data["candidates"][0]["content"]["parts"][0]["text"]

@@ -16,6 +16,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_inspect",
         "description": "Inspect PDF page count, embedded fonts, page dimensions, active plugin mode, and sample text blocks with bounding boxes.",
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -28,6 +34,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_verify_font",
         "description": "Verify that a font supports every character/glyph needed for the target language (supports Latin, Cyrillic, Mongolian, Kazakh, Uzbek, Arabic dialects, Hebrew, Persian, etc.).",
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -44,6 +56,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_extract_segments",
         "description": "Extract unique translatable text blocks/lines from a PDF into a persistent JSON cache, protecting numbers, formulas, standards, and URLs.",
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -65,6 +83,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
             "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API. "
             "For Arabic, pass `dialect` (msa/egyptian/gulf/levantine/maghrebi); if unspecified by the user, clarify dialect preference or default to `msa`."
         ),
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -90,6 +114,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
             "Redact source text without touching raster images or diagrams, and insert translated text in-place. "
             "Automatically enables MuPDF HarfBuzz RTL/BiDi shaping (`insert_htmlbox`) and selective horizontal mirroring (`mirror_layout='auto'`) for Arabic/Hebrew while keeping CAD schematics/images unmirrored."
         ),
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -115,6 +145,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_audit",
         "description": "Audit a translated PDF against the original PDF to detect any residual untranslated source-language lines and their bounding boxes.",
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -130,6 +166,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_patch_regions",
         "description": "Surgically redact and replace specific bounding boxes in an already translated PDF without re-laying out the rest of the document (auto-detects RTL/BiDi text).",
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -163,6 +205,12 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_render_preview",
         "description": "Render selected 0-indexed PDF pages to PNG files so an AI agent or user can visually inspect layout fidelity.",
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
