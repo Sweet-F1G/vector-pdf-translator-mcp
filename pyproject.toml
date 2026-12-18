@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdf-layout-mcp"
-version = "0.1.0"
-description = "Universal MCP server, local HTTP/OpenAPI bridge, and CLI for layout-preserving PDF translation via any AI agent or LLM."
+version = "0.2.0"
+description = "Universal MCP server, Web Studio UI, local HTTP/OpenAPI bridge, and CLI for layout-preserving PDF translation via any AI agent or LLM."
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "AGPL-3.0-or-later"}
@@ -25,3 +25,6 @@ pdf-layout-mcp = "pdf_layout_mcp.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pdf_layout_mcp = ["web/static/*"]

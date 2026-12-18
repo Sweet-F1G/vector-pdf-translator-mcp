@@ -118,7 +118,8 @@ class LLMTranslator:
         base_url: Optional[str] = None,
         timeout: int = 90,
     ) -> None:
-        self.provider = (provider or os.getenv("PDF_TRANSLATE_PROVIDER") or self._auto_detect_provider()).lower()
+        raw_provider = (provider or os.getenv("PDF_TRANSLATE_PROVIDER") or self._auto_detect_provider()).lower()
+        self.provider = "kimi" if raw_provider == "moonshot" else raw_provider
         self.timeout = timeout
         self.model = model
         self.api_key = api_key
@@ -126,6 +127,8 @@ class LLMTranslator:
         self._resolve_credentials()
 
     def _auto_detect_provider(self) -> str:
+        if os.getenv("KIMI_API_KEY") or os.getenv("MOONSHOT_API_KEY"):
+            return "kimi"
         if os.getenv("GEMINI_API_KEY"):
             return "gemini"
         if os.getenv("OPENROUTER_API_KEY"):
@@ -137,7 +140,16 @@ class LLMTranslator:
         return "manual"
 
     def _resolve_credentials(self) -> None:
-        if self.provider == "gemini":
+        if self.provider == "kimi":
+            self.api_key = self.api_key or os.getenv("KIMI_API_KEY") or os.getenv("MOONSHOT_API_KEY", "")
+            self.model = self.model or os.getenv("KIMI_MODEL") or os.getenv("MOONSHOT_MODEL", "kimi-k2.5")
+            self.base_url = (
+                self.base_url
+                or os.getenv("KIMI_BASE_URL")
+                or os.getenv("MOONSHOT_BASE_URL")
+                or "https://api.moonshot.ai/v1"
+            ).rstrip("/")
+        elif self.provider == "gemini":
             self.api_key = self.api_key or os.getenv("GEMINI_API_KEY", "")
             self.model = self.model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
             self.base_url = self.base_url or "https://generativelanguage.googleapis.com/v1beta"
@@ -157,8 +169,8 @@ class LLMTranslator:
         if self.provider == "manual":
             raise RuntimeError(
                 "No LLM API credentials detected (provider='manual'). "
-                "Either set GEMINI_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY / OLLAMA_BASE_URL, "
-                "or let the connected AI agent translate entries directly in translations_cache.json."
+                "Either set KIMI_API_KEY / MOONSHOT_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY / OLLAMA_BASE_URL, "
+                "or use Browser Chat Bridge / connected AI agent to translate entries directly."
             )
 
         if self.provider == "gemini":
@@ -181,7 +193,7 @@ class LLMTranslator:
             data = resp.json()
             return data["candidates"][0]["content"]["parts"][0]["text"]
 
-        if self.provider in ("openai", "openrouter"):
+        if self.provider in ("kimi", "openai", "openrouter"):
             if not self.api_key and "localhost" not in (self.base_url or "") and "127.0.0.1" not in (self.base_url or ""):
                 raise ValueError(f"API key is required for provider='{self.provider}'.")
             url = f"{self.base_url}/chat/completions"
@@ -258,6 +270,42 @@ class LLMTranslator:
                     time.sleep(1.5 * (attempt + 1))
 
         raise RuntimeError(f"Batch translation failed after {retries} attempts: {last_err}")
+
+
+def detect_configured_providers() -> Dict[str, Dict[str, object]]:
+    """Return environment readiness status for every supported LLM provider."""
+    return {
+        "kimi": {
+            "ready": bool(os.getenv("KIMI_API_KEY") or os.getenv("MOONSHOT_API_KEY")),
+            "default_model": os.getenv("KIMI_MODEL") or os.getenv("MOONSHOT_MODEL", "kimi-k2.5"),
+            "base_url": os.getenv("KIMI_BASE_URL") or os.getenv("MOONSHOT_BASE_URL", "https://api.moonshot.ai/v1"),
+            "label": "Kimi / Moonshot AI",
+        },
+        "gemini": {
+            "ready": bool(os.getenv("GEMINI_API_KEY")),
+            "default_model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "label": "Google Gemini",
+        },
+        "openai": {
+            "ready": bool(os.getenv("OPENAI_API_KEY")),
+            "default_model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "base_url": os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            "label": "OpenAI / Compatible",
+        },
+        "openrouter": {
+            "ready": bool(os.getenv("OPENROUTER_API_KEY")),
+            "default_model": os.getenv("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
+            "base_url": "https://openrouter.ai/api/v1",
+            "label": "OpenRouter",
+        },
+        "ollama": {
+            "ready": bool(os.getenv("OLLAMA_BASE_URL")),
+            "default_model": os.getenv("OLLAMA_MODEL", "qwen2.5:14b"),
+            "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
+            "label": "Ollama (Local)",
+        },
+    }
 
 
 def translate_cache_file(

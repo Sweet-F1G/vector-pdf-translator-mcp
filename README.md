@@ -3,7 +3,24 @@
 [![CI](https://github.com/Sweet-F1G/vector-pdf-translator-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Sweet-F1G/vector-pdf-translator-mcp/actions/workflows/ci.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/sweet-f1g/vector-pdf-translator-mcp)](https://m8ven.ai/mcp/sweet-f1g/vector-pdf-translator-mcp?s=readme)
 
-> **Local MCP server, HTTP/OpenAPI bridge, and CLI** allowing AI agents (**Claude Desktop, Antigravity, Cursor, Gemini CLI, ChatGPT, Open WebUI**) to translate complex vector PDFs while preserving schematics, table borders, brand banners, and typography.
+> **Local Web Studio UI, MCP server, HTTP/OpenAPI bridge, and CLI** allowing teams and AI agents (**Kimi Code, Claude Desktop, Antigravity, Cursor, Gemini CLI, ChatGPT, Open WebUI**) to translate complex vector PDFs while preserving schematics, table borders, brand banners, and typography.
+
+---
+
+![Vector PDF Layout Studio](docs/screenshots/pdf_studio.png)
+
+## Built-in Web Studio UI (Zero Extra Dependencies)
+
+Launch the dark-mode browser studio with a single command:
+
+```bash
+.venv/bin/pdf-layout-mcp serve-ui --port 8765 --open
+```
+
+- **Browser Chat Bridge (`Copy Prompt / Paste JSON`)**: No API key required — upload a PDF, generate chunked translation prompts, paste into browser **Kimi, ChatGPT, Claude, or Gemini**, and paste the JSON response back to render the vector PDF.
+- **Auto API Mode (Kimi / Moonshot AI, Gemini, OpenAI, OpenRouter, Ollama)**: One-click batch translation with live progress bar and optional custom Base URL / model override.
+- **Side-by-Side Before / After Visual Compare**: Page-by-page PNG preview of the original vs. translated PDF with live residual-text audit badges.
+- **Inline Segments Table & Glossary Editor**: Edit any translated string or add mandatory domain terminology (e.g. electrical/cable standards & terms) and re-render in seconds.
 
 ---
 
@@ -28,7 +45,7 @@ This repository implements the **Open-Core** foundation (complete MCP/OpenAPI se
 | **Agent Protocols** | Full MCP JSON-RPC 2.0 (`stdio`) + HTTP/OpenAPI 3.1.0 bridge + CLI | Multi-tenant queue & worker orchestration |
 | **PDF Vector Engine** | In-place PyMuPDF redaction, auto-shrink, RTL BiDi + selective table mirroring, surgical `bbox` patcher | Multi-row complex table parser, semantic CAD arrow re-anchoring |
 | **Scanned / Raster PDFs** | Vector text layer required | Hybrid PaddleOCR / VLM extraction + background inpainting |
-| **Translation & TM** | LLM adapter (Gemini / OpenAI / OpenRouter / Ollama) + Arabic dialect selector (`msa`/`egyptian`/`gulf`/`levantine`/`maghrebi`) + JSON cache | Domain Translation Memory (TM) + fuzzy matching + industrial glossaries |
+| **Translation & TM** | LLM adapter (Kimi / Moonshot AI, Gemini, OpenAI, OpenRouter, Ollama) + Browser Chat Bridge + Arabic dialect selector (`msa`/`egyptian`/`gulf`/`levantine`/`maghrebi`) + Web Glossary & JSON cache | Domain Translation Memory (TM) + fuzzy matching + industrial glossaries |
 | **Quality Assurance** | Text-diff residual auditor + PNG preview exporter | Automated multimodal VLM collision/overflow detector (`VisualQAPlugin`) |
 
 ```mermaid
@@ -67,13 +84,13 @@ cp .env.example .env
 
 ### 2. Connect to Any AI Client
 
-- **MCP Clients (Claude Desktop, Antigravity, Cursor, Gemini CLI)**:  
-  Run `.venv/bin/pdf-layout-mcp configs` to generate a ready-to-paste `mcpServers` block with your exact local Python path (or adapt [`integrations/mcp_config.json`](integrations/mcp_config.json)).
-- **HTTP / OpenAPI Agents (ChatGPT Custom Actions, Open WebUI, REST)**:  
+- **MCP Clients (Kimi Code CLI, Claude Desktop, Antigravity, Cursor, Gemini CLI)**:  
+  Run `.venv/bin/pdf-layout-mcp configs` to generate a ready-to-paste `mcpServers` block with your exact local Python path (or adapt [`integrations/mcp_config.json`](integrations/mcp_config.json), or use `/mcp-config` in Kimi Code CLI).
+- **Web Studio UI + HTTP / OpenAPI Bridge (Browser UI, ChatGPT Custom Actions, Open WebUI, REST)**:  
   ```bash
-  .venv/bin/pdf-layout-mcp serve-http --port 8765
+  .venv/bin/pdf-layout-mcp serve-ui --port 8765 --open
   ```
-  Schema served at `http://127.0.0.1:8765/openapi.json` (also exported in [`integrations/openapi_schema.json`](integrations/openapi_schema.json)).
+  Web Studio UI served at `http://127.0.0.1:8765/` · OpenAPI schema at `http://127.0.0.1:8765/openapi.json` (also exported in [`integrations/openapi_schema.json`](integrations/openapi_schema.json)).
 
 ### 3. Run Verification Tests
 

@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vector PDF Layout Studio — pdf-layout-mcp</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">VP</div>
+      <div>
+        <h1>Vector PDF Layout Studio</h1>
+        <p class="subtitle">Layout-preserving technical PDF translation — schematics, tables &amp; branding intact</p>
+      </div>
+    </div>
+    <div id="status-pills" class="status-pills">
+      <span class="pill ok">PyMuPDF</span>
+      <span class="pill ok">OpenAPI</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT SIDEBAR -->
+    <aside class="panel sidebar">
+      <h2 class="panel-title">1. Document &amp; Translation</h2>
+
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <input id="pdf-input" type="file" accept=".pdf,application/pdf" hidden />
+        <div class="drop-icon">📄</div>
+        <div class="drop-text">Drop a vector PDF here or <span class="link">browse files</span></div>
+        <div id="file-meta" class="drop-hint">Catalogs, manuals, CAD tables, datasheets</div>
+      </div>
+
+      <div class="row-2">
+        <label class="field">
+          <span>Pages (optional)</span>
+          <input id="pages-input" type="text" placeholder="All (or e.g. 1-5)" />
+        </label>
+        <label class="field">
+          <span>Protected Regex (optional)</span>
+          <input id="protected-input" type="text" placeholder="e.g. GOST|IEC|SIP-4" />
+        </label>
+      </div>
+
+      <div class="row-2">
+        <label class="field">
+          <span>Source Language</span>
+          <select id="src-lang">
+            <option value="Russian" selected>Russian (Русский)</option>
+            <option value="English">English</option>
+            <option value="German">German (Deutsch)</option>
+            <option value="Chinese">Chinese (中文)</option>
+            <option value="French">French (Français)</option>
+            <option value="Spanish">Spanish (Español)</option>
+            <option value="Turkish">Turkish (Türkçe)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Target Language</span>
+          <select id="tgt-lang">
+            <option value="English" selected>English</option>
+            <option value="Russian">Russian (Русский)</option>
+            <option value="Mongolian">Mongolian (Монгол)</option>
+            <option value="Uzbek">Uzbek (Oʻzbekcha)</option>
+            <option value="Kazakh">Kazakh (Қазақша)</option>
+            <option value="Chinese">Chinese (中文)</option>
+            <option value="Arabic">Arabic (العربية — RTL)</option>
+            <option value="Hebrew">Hebrew (עברית — RTL)</option>
+            <option value="German">German (Deutsch)</option>
+            <option value="French">French (Français)</option>
+            <option value="Spanish">Spanish (Español)</option>
+            <option value="Turkish">Turkish (Türkçe)</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="rtl-box" class="subcard hidden">
+        <div class="row-2">
+          <label class="field">
+            <span>Arabic Dialect</span>
+            <select id="arabic-dialect">
+              <option value="msa" selected>MSA (Modern Standard)</option>
+              <option value="gulf">Gulf (GCC)</option>
+              <option value="egyptian">Egyptian</option>
+              <option value="levantine">Levantine</option>
+              <option value="maghrebi">Maghrebi</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>RTL Mirror Mode</span>
+            <select id="mirror-layout">
+              <option value="auto" selected>Auto (Tables only, keep CAD)</option>
+              <option value="page">Full Page Mirror</option>
+              <option value="none">None (Keep LTR)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="field">
+        <span>Translation Mode</span>
+        <div class="segmented" role="tablist">
+          <button id="mode-bridge-btn" type="button" class="seg-btn active">Browser Chat Bridge</button>
+          <button id="mode-api-btn" type="button" class="seg-btn">Auto API (Kimi / LLM)</button>
+        </div>
+      </div>
+
+      <!-- MODE 1: BROWSER CHAT BRIDGE -->
+      <section id="panel-bridge" class="subcard">
+        <p class="helper">
+          <strong>Zero API keys needed:</strong> copy prompt chunks into browser <b>Kimi, ChatGPT, Claude, or Gemini</b>, then paste the JSON reply back here.
+        </p>
+        <div class="row-2">
+          <label class="field">
+            <span>Segments / Prompt</span>
+            <select id="bridge-batch-size">
+              <option value="20">20 segments</option>
+              <option value="30" selected>30 segments</option>
+              <option value="50">50 segments</option>
+            </select>
+          </label>
+          <div class="field align-end">
+            <button id="btn-gen-prompts" type="button" class="btn secondary" disabled>Generate Prompts</button>
+          </div>
+        </div>
+
+        <div id="bridge-batches-wrap" class="hidden">
+          <div class="batch-bar">
+            <select id="bridge-batch-select"></select>
+            <button id="btn-copy-prompt" type="button" class="btn secondary small">Copy Prompt</button>
+          </div>
+          <textarea id="bridge-prompt-preview" class="code-area" rows="5" readonly></textarea>
+          <label class="field">
+            <span>Paste AI JSON Response</span>
+            <textarea id="bridge-json-input" class="code-area" rows="4" placeholder='{"0": "Translated text...", "1": "..."}'></textarea>
+          </label>
+          <button id="btn-import-json" type="button" class="btn secondary full">Import JSON into Cache</button>
+        </div>
+      </section>
+
+      <!-- MODE 2: AUTO API -->
+      <section id="panel-api" class="subcard hidden">
+        <div class="row-2">
+          <label class="field">
+            <span>LLM Provider</span>
+            <select id="api-provider">
+              <option value="kimi" selected>Kimi / Moonshot AI</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI / Compatible</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="ollama">Ollama (Local)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Model (optional)</span>
+            <input id="api-model" type="text" placeholder="kimi-k2.5" />
+          </label>
+        </div>
+        <div class="row-2">
+          <label class="field">
+            <span>API Key (optional override)</span>
+            <input id="api-key" type="password" placeholder="Uses .env if blank" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Base URL (optional)</span>
+            <input id="api-base-url" type="text" placeholder="Provider default" />
+          </label>
+        </div>
+        <button id="btn-api-translate" type="button" class="btn secondary full" disabled>Auto-Translate Pending Segments</button>
+        <div id="api-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-track"><div id="api-progress-bar" class="progress-bar"></div></div>
+          <div id="api-progress-text" class="progress-text">Starting...</div>
+        </div>
+      </section>
+
+      <div class="action-stack">
+        <button id="btn-render" type="button" class="btn primary full" disabled>Render Translated PDF</button>
+        <div class="row-2">
+          <button id="btn-download-pdf" type="button" class="btn success" disabled>Download PDF</button>
+          <button id="btn-export-cache" type="button" class="btn ghost" disabled>Export Cache JSON</button>
+        </div>
+      </div>
+
+      <div id="toast" class="toast hidden"></div>
+    </aside>
+
+    <!-- RIGHT MAIN WORKSPACE -->
+    <section class="panel workspace">
+      <div class="workspace-head">
+        <div>
+          <h2 class="panel-title">2. Visual Compare, Segments &amp; Glossary</h2>
+          <div id="job-stats" class="stats-bar hidden">
+            <span class="stat" id="stat-pages">0 pages</span>
+            <span class="stat" id="stat-segs">0 / 0 translated</span>
+            <span class="stat" id="stat-audit">Not rendered yet</span>
+          </div>
+        </div>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="compare">Before / After</button>
+          <button type="button" class="tab-btn" data-tab="segments">Segments Table</button>
+          <button type="button" class="tab-btn" data-tab="glossary">Glossary</button>
+        </div>
+      </div>
+
+      <!-- EMPTY STATE -->
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">📐</div>
+        <h3>Upload a PDF on the left to start</h3>
+        <p>
+          Extract translatable text while protecting CAD diagrams, vector tables, standards (GOST / IEC / ISO), and product codes.
+          Translate via <strong>Browser Chat Bridge</strong> (zero API keys) or <strong>Kimi / Gemini / OpenAI API</strong>, then inspect side-by-side Before/After previews.
+        </p>
+      </div>
+
+      <!-- TAB 1: BEFORE / AFTER VISUAL COMPARE -->
+      <div id="tab-compare" class="tab-pane hidden">
+        <div class="pager-bar">
+          <button id="btn-prev-page" type="button" class="btn ghost small">← Prev Page</button>
+          <span id="page-indicator" class="page-indicator">Page 1 of 1</span>
+          <button id="btn-next-page" type="button" class="btn ghost small">Next Page →</button>
+        </div>
+        <div class="compare-grid">
+          <div class="preview-card">
+            <div class="preview-label">Original (Before)</div>
+            <div class="preview-stage">
+              <img id="img-orig" alt="Original PDF page preview" />
+            </div>
+          </div>
+          <div class="preview-card">
+            <div class="preview-label">Translated (After)</div>
+            <div class="preview-stage">
+              <img id="img-trans" class="hidden" alt="Translated PDF page preview" />
+              <div id="trans-placeholder" class="preview-placeholder">
+                Translate segments and click <strong>Render Translated PDF</strong> to inspect the side-by-side result.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SEGMENTS TABLE EDITOR -->
+      <div id="tab-segments" class="tab-pane hidden">
+        <div class="toolbar">
+          <input id="seg-search" type="search" placeholder="Filter segments..." />
+          <select id="seg-filter">
+            <option value="all">All segments</option>
+            <option value="pending">Pending only</option>
+            <option value="translated">Translated only</option>
+          </select>
+          <button id="btn-save-cache" type="button" class="btn secondary small">Save Changes</button>
+          <button id="btn-save-rerender" type="button" class="btn primary small">Save &amp; Re-render</button>
+        </div>
+        <div class="table-wrap">
+          <table class="seg-table">
+            <thead>
+              <tr>
+                <th style="width: 44px">#</th>
+                <th style="width: 44%">Source Text</th>
+                <th>Translated Text (Editable)</th>
+              </tr>
+            </thead>
+            <tbody id="seg-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: GLOSSARY EDITOR -->
+      <div id="tab-glossary" class="tab-pane hidden">
+        <div class="toolbar">
+          <button id="btn-add-term" type="button" class="btn secondary small">+ Add Term</button>
+          <button id="btn-load-sample-glossary" type="button" class="btn ghost small">Load Technical / Cable Sample</button>
+          <button id="btn-save-glossary" type="button" class="btn primary small">Save Glossary</button>
+        </div>
+        <p class="helper">
+          Glossary terms are injected as mandatory terminology rules into both <b>Browser Chat Bridge</b> prompts and <b>Auto API</b> translation batches.
+        </p>
+        <div class="table-wrap">
+          <table class="seg-table">
+            <thead>
+              <tr>
+                <th style="width: 44%">Source Term</th>
+                <th>Mandatory Translation</th>
+                <th style="width: 56px"></th>
+              </tr>
+            </thead>
+            <tbody id="glossary-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -68,10 +68,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     # 1. MCP stdio server
     sub.add_parser("serve-mcp", help="Run MCP JSON-RPC 2.0 server over stdio.")
 
-    # 2. HTTP / OpenAPI server
-    p_http = sub.add_parser("serve-http", help="Run local HTTP/OpenAPI server.")
+    # 2. HTTP / OpenAPI server + Web Studio UI
+    p_http = sub.add_parser("serve-http", help="Run local HTTP/OpenAPI server + Web Studio UI.")
     p_http.add_argument("--host", default="127.0.0.1")
     p_http.add_argument("--port", type=int, default=8765)
+    p_http.add_argument("--open", action="store_true", help="Open Web Studio in the default browser.")
+
+    p_ui = sub.add_parser("serve-ui", help="Launch the browser Web Studio UI (with OpenAPI bridge).")
+    p_ui.add_argument("--host", default="127.0.0.1")
+    p_ui.add_argument("--port", type=int, default=8765)
+    p_ui.add_argument("--open", action="store_true", help="Open Web Studio in the default browser.")
 
     # 3. Inspect
     p_insp = sub.add_parser("inspect", help="Inspect PDF fonts, dimensions, and sample blocks.")
@@ -97,7 +103,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_tr.add_argument("--src", required=True, help="Source language (e.g. English, Russian)")
     p_tr.add_argument("--tgt", required=True, help="Target language (e.g. Arabic, Hebrew, Uzbek, Mongolian)")
     p_tr.add_argument("--dialect", default=None, help="Optional Arabic dialect (msa, egyptian, gulf, levantine, maghrebi)")
-    p_tr.add_argument("--provider", default=None, choices=["gemini", "openai", "openrouter", "ollama", "manual"])
+    p_tr.add_argument("--provider", default=None, choices=["kimi", "moonshot", "gemini", "openai", "openrouter", "ollama", "manual"])
     p_tr.add_argument("--model", default=None)
     p_tr.add_argument("--glossary", default=None, help="Optional JSON file mapping source->target terms")
     p_tr.add_argument("--batch-size", type=int, default=25)
@@ -124,7 +130,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_full.add_argument("--dialect", default=None, help="Optional Arabic dialect (msa, egyptian, gulf, levantine, maghrebi)")
     p_full.add_argument("--mirror-layout", default="auto", choices=["auto", "page", "none"], help="RTL selective mirroring mode")
     p_full.add_argument("--cache", default="translations_cache.json")
-    p_full.add_argument("--provider", default=None, choices=["gemini", "openai", "openrouter", "ollama"])
+    p_full.add_argument("--provider", default=None, choices=["kimi", "moonshot", "gemini", "openai", "openrouter", "ollama"])
     p_full.add_argument("--model", default=None)
     p_full.add_argument("--glossary", default=None)
     p_full.add_argument("--font-regular", default=None)
@@ -153,8 +159,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         run_stdio_server()
         return 0
 
-    if args.command == "serve-http":
-        run_http_bridge(host=args.host, port=args.port)
+    if args.command in ("serve-http", "serve-ui"):
+        run_http_bridge(host=args.host, port=args.port, open_browser=bool(getattr(args, "open", False)))
         return 0
 
     if args.command == "inspect":

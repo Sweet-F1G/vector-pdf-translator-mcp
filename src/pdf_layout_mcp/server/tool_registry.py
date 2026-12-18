@@ -80,7 +80,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "pdf_translate_cache",
         "description": (
-            "Translate pending empty keys inside translations_cache.json using Gemini, OpenAI/OpenRouter, or local Ollama API. "
+            "Translate pending empty keys inside translations_cache.json using Kimi/Moonshot, Gemini, OpenAI/OpenRouter, or local Ollama API. "
             "For Arabic, pass `dialect` (msa/egyptian/gulf/levantine/maghrebi); if unspecified by the user, clarify dialect preference or default to `msa`."
         ),
         "annotations": {
@@ -99,7 +99,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
                     "type": "string",
                     "description": "Optional Arabic dialect: msa (Modern Standard Arabic, default for technical docs), egyptian, gulf, levantine, maghrebi.",
                 },
-                "provider": {"type": "string", "enum": ["gemini", "openai", "openrouter", "ollama", "manual"]},
+                "provider": {"type": "string", "enum": ["kimi", "moonshot", "gemini", "openai", "openrouter", "ollama", "manual"]},
                 "model": {"type": "string", "description": "Optional model override."},
                 "glossary": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Mandatory terminology map."},
                 "protected_terms": {"type": "array", "items": {"type": "string"}, "description": "Tokens that must stay verbatim."},
